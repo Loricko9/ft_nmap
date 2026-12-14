@@ -4,7 +4,7 @@ static const char *state_names[] = {
     "Unsent", "Pending", "Open", "Closed", "Filtered", "Unfiltered", "Open|Filtered"
 };
 
-void	create_threads(const t_thread_data *data, const t_info *info)
+static void	create_threads(const t_thread_data *data, const t_info *info)
 {
 	pthread_t	*threads = malloc(sizeof(pthread_t) * info->nb_threads);
 	if (!threads) {
@@ -18,6 +18,26 @@ void	create_threads(const t_thread_data *data, const t_info *info)
 		pthread_join(threads[i], NULL);
 	}
 	free(threads);
+}
+
+static int open_udp_socket(struct in_addr source)
+{
+    struct sockaddr_in me = {0};
+    int fd = socket(AF_INET, SOCK_DGRAM, 0);
+
+    if (fd == -1) {
+        perror("ft_nmap: udp socket");
+        return -1;
+    }
+    me.sin_family = AF_INET;
+    me.sin_addr = source;                       /* même IP que celle des sondes TCP */
+    me.sin_port = htons(SRC_PORT_BASE + SCAN_UDP);
+    if (bind(fd, (struct sockaddr *)&me, sizeof(me)) == -1) {
+        perror("ft_nmap: udp bind");
+        close(fd);
+        return -1;
+    }
+    return fd;
 }
 
 static void run_pass(const t_thread_data *data, const t_info *info)
@@ -52,7 +72,7 @@ static void print_results(const char *target, const t_info *info, t_results *res
         struct servent *s = getservbyport(htons(port), "tcp");
         printf("%5d %-12s", port, s ? s->s_name : "Unassigned");
         for (int scan = 0; scan < SCAN_COUNT; scan++)
-            if (info->types[scan] && scan != SCAN_UDP)
+            if (info->types[scan])
                 printf(" %s(%s)", scan_types[scan],
                        state_names[atomic_load(&res->state[scan][port])]);
         printf("\n");
@@ -68,12 +88,11 @@ bool preview_target(const char *target, const t_info *info)
 
     if (!prepare_ipv4_target(target, &destination.sin_addr))
     {
-        fprintf(stderr, "ft_nmap: Cannot prepare IPv4 target: %s\n",
-            target);
+        fprintf(stderr, "ft_nmap: Cannot prepare IPv4 target: %s\n", target);
         return false;
     }
 
-    printf("Prepared IPv4 target: %s\n", target);
+    printf("IPv4 target: %s\n", target);
     destination.sin_family = AF_INET;
 
     if (inet_ntop(AF_INET, &destination.sin_addr, target_text, sizeof(target_text)) == NULL)
@@ -91,13 +110,21 @@ bool preview_target(const char *target, const t_info *info)
         return false;
     }
 
-    printf("Source IPv4: %s\n", src_text);
-    t_results *results = calloc(1, sizeof(*results));
-    if (!results)
+    int udp_fd = -1;
+    if (info->types[SCAN_UDP] && (udp_fd = open_udp_socket(source)) == -1)
         return false;
+
+    t_results *results = calloc(1, sizeof(*results));
+    if (!results) {
+        if (udp_fd != -1)
+            close(udp_fd);
+        return false;
+    }
 
     t_capture cap;
     if (!capture_start(&cap, destination.sin_addr, results)) {
+        if (udp_fd != -1)
+            close(udp_fd);
         free(results);
         return false;
     }
@@ -108,7 +135,8 @@ bool preview_target(const char *target, const t_info *info)
         .destination = destination.sin_addr,
         .port_bitmap = info->port_bitmap,
         .types = info->types,
-        .results = results
+        .results = results,
+        .udp_fd = udp_fd
     };
 
     for (int pass = 0; pass < SCAN_PASSES; pass++) {
@@ -117,10 +145,10 @@ bool preview_target(const char *target, const t_info *info)
     }
 
     capture_stop(&cap);
+    if (udp_fd != -1)
+        close(udp_fd);
     settle_pending(results, info);
     print_results(target, info, results);
     free(results);
-    return true;
-
     return true;
 }

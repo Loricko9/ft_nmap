@@ -15,12 +15,23 @@ static void set_state(t_capture *cap, int scan, int port, t_state state)
                                    (unsigned char)state);
 }
 
+static void handle_udp(t_capture *cap, const uint8_t *udp, size_t len)
+{
+    if (len < 8)
+        return;
+    int port = read_u16(udp);
+    int scan = (int)read_u16(udp + 2) - SRC_PORT_BASE;
+
+    if (scan == SCAN_UDP)
+        set_state(cap, scan, port, ST_OPEN);
+}
+
 static void handle_tcp(t_capture *cap, const uint8_t *tcp, size_t len)
 {
     if (len < TCP_HEADER_SIZE)
         return;
-    int port = read_u16(tcp);                          /* port source = port scanné */
-    int scan = (int)read_u16(tcp + 2) - SRC_PORT_BASE; /* port dest = notre port */
+    int port = read_u16(tcp);
+    int scan = (int)read_u16(tcp + 2) - SRC_PORT_BASE;
     uint8_t flags = tcp[13];
 
     if (scan < 0 || scan >= SCAN_COUNT)
@@ -35,14 +46,14 @@ static void handle_tcp(t_capture *cap, const uint8_t *tcp, size_t len)
         if (flags & TCP_FLAG_RST)
             set_state(cap, scan, port, ST_UNFILTERED);
     }
-    else if (scan != SCAN_UDP) {               /* NULL / FIN / XMAS */
+    else if (scan != SCAN_UDP) {
         if (flags & TCP_FLAG_RST)
             set_state(cap, scan, port, ST_CLOSED);
     }
 }
 
-/* ICMP "destination unreachable" : contient l'en-tête IP + 8 octets de notre paquet */
-static void handle_icmp(t_capture *cap, const uint8_t *icmp, size_t len)
+static void handle_icmp(t_capture *cap, const uint8_t *icmp, size_t len,
+                        const uint8_t *outer_src)
 {
     if (len < 8 + 20 + 8 || icmp[0] != 3)
         return;
@@ -50,18 +61,26 @@ static void handle_icmp(t_capture *cap, const uint8_t *icmp, size_t len)
     size_t ihl = (in[0] & 0x0f) * 4;
     if (ihl < 20 || len < 8 + ihl + 8)
         return;
-    if (memcmp(in + 16, &cap->target.s_addr, 4) != 0)   /* destination d'origine */
+    if (memcmp(in + 16, &cap->target.s_addr, 4) != 0)
         return;
 
     const uint8_t *tp = in + ihl;
     int scan = (int)read_u16(tp) - SRC_PORT_BASE;
     int port = read_u16(tp + 2);
-
     if (scan < 0 || scan >= SCAN_COUNT)
         return;
-    if (in[9] == IPPROTO_UDP && scan == SCAN_UDP && icmp[1] == 3)
-        set_state(cap, scan, port, ST_CLOSED);          /* pour plus tard */
-    else
+
+    bool udp_probe = (scan == SCAN_UDP);
+    if (in[9] != (udp_probe ? IPPROTO_UDP : IPPROTO_TCP))
+        return;
+
+    uint8_t code = icmp[1];
+    bool from_target = (memcmp(outer_src, &cap->target.s_addr, 4) == 0);
+
+    if (udp_probe && code == 3 && from_target)
+        set_state(cap, scan, port, ST_CLOSED);
+    else if (code == 1 || code == 2 || code == 3 || code == 9
+             || code == 10 || code == 13)
         set_state(cap, scan, port, ST_FILTERED);
 }
 
@@ -81,8 +100,12 @@ static void on_packet(u_char *user, const struct pcap_pkthdr *hdr, const u_char 
         if (memcmp(ip + 12, &cap->target.s_addr, 4) == 0)
             handle_tcp(cap, ip + ihl, len - ihl);
     }
+    else if (ip[9] == IPPROTO_UDP) {
+        if (memcmp(ip + 12, &cap->target.s_addr, 4) == 0)
+            handle_udp(cap, ip + ihl, len - ihl);
+    }
     else if (ip[9] == IPPROTO_ICMP)
-        handle_icmp(cap, ip + ihl, len - ihl);
+        handle_icmp(cap, ip + ihl, len - ihl, ip + 12);
 }
 
 static void *capture_loop(void *arg)
@@ -146,7 +169,7 @@ bool capture_start(t_capture *cap, struct in_addr target, t_results *results)
     cap->link_len = link_header_len(pcap_datalink(cap->handle));
     inet_ntop(AF_INET, &target, text, sizeof(text));
     snprintf(filter, sizeof(filter),
-             "(src host %s and tcp and dst portrange %d-%d) or icmp",
+             "(src host %s and (tcp or udp) and dst portrange %d-%d) or icmp",
              text, SRC_PORT_BASE, SRC_PORT_BASE + SCAN_COUNT - 1);
 
     if (cap->link_len < 0

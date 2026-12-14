@@ -6,7 +6,7 @@
 /*   By: lle-saul <lle-saul@student.42perpignan.    +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/09/21 09:52:27 by lle-saul          #+#    #+#             */
-/*   Updated: 2026/10/16 14:09:07 by lle-saul         ###   ########.fr       */
+/*   Updated: 2026/12/14 15:09:53 by lle-saul         ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -39,42 +39,16 @@ int	main(int ac, char **av)
 			return (printf("ft_nmap: Cannot specified empty file\n"), 1);
 	}
 
-	int status = EXIT_SUCCESS;
-
 	for (int i = 0; ip_lst[i]; i++) {
 		clock_t start = clock();
 		current_port = 1;
-		if (!preview_target(ip_lst[i], &info)) {
-			status = EXIT_FAILURE;
-			break ;
-		}
+		if (!preview_target(ip_lst[i], &info))
+			continue;
 		clock_t end = clock();
 		double temps_s = ((double)(end - start) / CLOCKS_PER_SEC);
 		printf("Time for IP %s: %.2f ms\n", ip_lst[i], temps_s);
 	}
 
 	free_tab(ip_lst);
-
-	// printf("IP: %s\n", info.ip);
-	// printf("File: %s\n", info.file);
-	// printf("Number of threads: %zu\n", info.nb_threads);
-	// printf("Scan type: \n");
-	// for (int i = 0; i < 6; i++) {
-	// 	if (info.types[i]) {
-	// 		switch (i) {
-	// 			case 0: printf("SYN\n"); break;
-	// 			case 1: printf("NULL\n"); break;
-	// 			case 2: printf("FIN\n"); break;
-	// 			case 3: printf("XMAS\n"); break;
-	// 			case 4: printf("ACK\n"); break;
-	// 			case 5: printf("UDP\n"); break;
-	// 		}
-	// 	}
-	// }
-	// printf("Port bitmap: \n");
-	// for (int i = 0; i < MAX_PORTS; i++) {
-	// 	if (is_port_set(info.port_bitmap, i))
-	// 		printf("%d port is set\n", i);
-	// }
-	return (status);
+	return (0);
 }

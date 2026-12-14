@@ -6,7 +6,7 @@
 /*   By: lle-saul <lle-saul@student.42perpignan.    +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/09/21 09:52:13 by lle-saul          #+#    #+#             */
-/*   Updated: 2026/12/14 12:00:05 by lle-saul         ###   ########.fr       */
+/*   Updated: 2026/12/14 14:02:23 by lle-saul         ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -42,7 +42,7 @@
 #define TCP_FLAG_URG 0x20
 
 #define SRC_PORT_BASE   40000
-#define SCAN_PASSES     2
+#define SCAN_PASSES     3
 #define SCAN_TIMEOUT_MS 1000
 
 void finalize_tcp_checksum(uint8_t header[TCP_HEADER_SIZE],
@@ -93,6 +93,7 @@ typedef struct s_thread_data
 	const uint8_t	*port_bitmap;
 	const bool		*types;
 	t_results		*results;
+	int				udp_fd;
 } t_thread_data;
 
 typedef struct s_capture
@@ -136,7 +137,6 @@ bool	find_source_ipv4(struct in_addr target, struct in_addr *source);
 int	open_tcp_sender(struct in_addr source);
 
 /* scan.c */
-void	create_threads(const t_thread_data *data, const t_info *info);
 bool	preview_target(const char *target, const t_info *info);
 
 /*checksum.c*/

@@ -6,7 +6,7 @@
 /*   By: lle-saul <lle-saul@student.42perpignan.    +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/09/21 09:52:27 by lle-saul          #+#    #+#             */
-/*   Updated: 2026/12/14 15:09:53 by lle-saul         ###   ########.fr       */
+/*   Updated: 2026/12/14 15:23:22 by lle-saul         ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -40,13 +40,14 @@ int	main(int ac, char **av)
 	}
 
 	for (int i = 0; ip_lst[i]; i++) {
-		clock_t start = clock();
+		struct timespec debut, fin;
 		current_port = 1;
+		clock_gettime(CLOCK_MONOTONIC, &debut);
 		if (!preview_target(ip_lst[i], &info))
 			continue;
-		clock_t end = clock();
-		double temps_s = ((double)(end - start) / CLOCKS_PER_SEC);
-		printf("Time for IP %s: %.2f ms\n", ip_lst[i], temps_s);
+		clock_gettime(CLOCK_MONOTONIC, &fin);
+		double temps_ecoule = (fin.tv_sec - debut.tv_sec) + (fin.tv_nsec - debut.tv_nsec) / 1e9;
+		printf("Time for IP %s: %.6f s\n", ip_lst[i], temps_ecoule);
 	}
 
 	free_tab(ip_lst);

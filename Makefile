@@ -1,8 +1,8 @@
-FILES 	=	ft_nmap.c parser.c parser_file.c ft_split.c utils.c scan_jobs.c target.c scan.c sender.c packet.c checksum.c
+FILES 	=	ft_nmap.c parser.c parser_file.c ft_split.c utils.c scan_jobs.c target.c scan.c sender.c packet.c checksum.c capture.c
 NAME	=	ft_nmap
 CC		=	cc
 CFLAGS	+=	-Wall -Wextra -Werror
-LDLIBS	=	-pthread
+LDLIBS	=	-pthread -lpcap
 RM		=	rm -rf
 INCLUDE	=	-I include/
 

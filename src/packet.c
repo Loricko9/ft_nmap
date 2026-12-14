@@ -12,7 +12,8 @@ static void write_u32(uint8_t *destination, uint32_t value)
     memcpy(destination, &value, sizeof(value));
 }
 
-void build_syn_header(uint8_t header[TCP_HEADER_SIZE], uint16_t source_port, uint16_t destination_port, uint32_t sequence)
+void build_tcp_header(uint8_t header[TCP_HEADER_SIZE], uint16_t source_port,
+                      uint16_t destination_port, uint32_t sequence, uint8_t flags)
 {
     memset(header, 0, TCP_HEADER_SIZE);
 
@@ -21,7 +22,7 @@ void build_syn_header(uint8_t header[TCP_HEADER_SIZE], uint16_t source_port, uin
     write_u32(header + 4, sequence);
 
     header[12] = (TCP_HEADER_SIZE / 4) << 4;
-    header[13] = TCP_FLAG_SYN;
+    header[13] = flags;
 
     write_u16(header + 14, 1024);
 }

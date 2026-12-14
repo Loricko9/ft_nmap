@@ -1,5 +1,9 @@
 #include "ft_nmap.h"
 
+static const char *state_names[] = {
+    "Unsent", "Pending", "Open", "Closed", "Filtered", "Unfiltered", "Open|Filtered"
+};
+
 void	create_threads(const t_thread_data *data, const t_info *info)
 {
 	pthread_t	*threads = malloc(sizeof(pthread_t) * info->nb_threads);
@@ -8,12 +12,51 @@ void	create_threads(const t_thread_data *data, const t_info *info)
 		exit(1);
 	}
 	for (size_t i = 0; i < info->nb_threads; i++) {
-		pthread_create(&threads[i], NULL, preview_scan_jobs, (void *)data);
+		pthread_create(&threads[i], NULL, scan_worker, (void *)data);
 	}
 	for (size_t i = 0; i < info->nb_threads; i++) {
 		pthread_join(threads[i], NULL);
 	}
 	free(threads);
+}
+
+static void run_pass(const t_thread_data *data, const t_info *info)
+{
+    atomic_store(&current_port, 1);
+    if (info->nb_threads == 0)
+        scan_worker((void *)data);
+    else
+        create_threads(data, info);
+}
+
+static void settle_pending(t_results *res, const t_info *info)
+{
+    for (int scan = 0; scan < SCAN_COUNT; scan++) {
+        if (!info->types[scan])
+            continue;
+        unsigned char def = (scan == SCAN_SYN || scan == SCAN_ACK)
+                            ? ST_FILTERED : ST_OPEN_FILTERED;
+        for (int port = 1; port < MAX_PORTS; port++) {
+            unsigned char expected = ST_PENDING;
+            atomic_compare_exchange_strong(&res->state[scan][port], &expected, def);
+        }
+    }
+}
+
+static void print_results(const char *target, const t_info *info, t_results *res)
+{
+    printf("Scan results for %s\n", target);
+    for (int port = 1; port < MAX_PORTS; port++) {
+        if (!is_port_set(info->port_bitmap, port))
+            continue;
+        struct servent *s = getservbyport(htons(port), "tcp");
+        printf("%5d %-12s", port, s ? s->s_name : "Unassigned");
+        for (int scan = 0; scan < SCAN_COUNT; scan++)
+            if (info->types[scan] && scan != SCAN_UDP)
+                printf(" %s(%s)", scan_types[scan],
+                       state_names[atomic_load(&res->state[scan][port])]);
+        printf("\n");
+    }
 }
 
 bool preview_target(const char *target, const t_info *info)
@@ -49,18 +92,35 @@ bool preview_target(const char *target, const t_info *info)
     }
 
     printf("Source IPv4: %s\n", src_text);
+    t_results *results = calloc(1, sizeof(*results));
+    if (!results)
+        return false;
+
+    t_capture cap;
+    if (!capture_start(&cap, destination.sin_addr, results)) {
+        free(results);
+        return false;
+    }
+
     t_thread_data data = {
         .target = target,
         .source = source,
         .destination = destination.sin_addr,
         .port_bitmap = info->port_bitmap,
-        .types = info->types
+        .types = info->types,
+        .results = results
     };
 
-    if (info->nb_threads == 0)
-        preview_scan_jobs(&data);
-    else
-        create_threads(&data, info);
+    for (int pass = 0; pass < SCAN_PASSES; pass++) {
+        run_pass(&data, info);
+        usleep(SCAN_TIMEOUT_MS * 1000);
+    }
+
+    capture_stop(&cap);
+    settle_pending(results, info);
+    print_results(target, info, results);
+    free(results);
+    return true;
 
     return true;
 }

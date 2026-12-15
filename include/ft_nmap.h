@@ -6,7 +6,7 @@
 /*   By: lle-saul <lle-saul@student.42perpignan.    +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/09/21 09:52:13 by lle-saul          #+#    #+#             */
-/*   Updated: 2026/12/14 14:02:23 by lle-saul         ###   ########.fr       */
+/*   Updated: 2026/12/14 15:59:08 by lle-saul         ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -149,5 +149,8 @@ void	build_tcp_header(uint8_t header[TCP_HEADER_SIZE], uint16_t source_port,
 /* capture.c */
 bool	capture_start(t_capture *cap, struct in_addr target, t_results *results);
 void	capture_stop(t_capture *cap);
+
+/*result.c*/
+void	print_results(const char *target, const t_info *info, t_results *res);
 
 #endif

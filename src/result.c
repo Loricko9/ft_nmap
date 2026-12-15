@@ -1,0 +1,106 @@
+#include "ft_nmap.h"
+
+#define RES_WIDTH 72
+
+static const char *state_names[] = {
+    "Unsent", "Pending", "Open", "Closed", "Filtered", "Unfiltered", "Open|Filtered"
+};
+
+static const char *line = "----------------------------------------------------------------------------------------------------------------------";
+
+static void build_results(char *buf, size_t size, const t_info *info, t_results *res, int port)
+{
+    size_t off = 0;
+
+    buf[0] = '\0';
+    for (int scan = 0; scan < SCAN_COUNT; scan++) {
+        if (!info->types[scan])
+            continue;
+        int n = snprintf(buf + off, size - off, "%s%s(%s)", off ? " " : "", scan_types[scan],
+                        	state_names[atomic_load(&res->state[scan][port])]);
+        if (n < 0 || (size_t)n >= size - off)
+            break;
+        off += (size_t)n;
+    }
+}
+
+static const char *conclusion(const t_info *info, t_results *res, int port)
+{
+    bool closed = false, filtered = false, unfiltered = false;
+
+    for (int scan = 0; scan < SCAN_COUNT; scan++) {
+        if (!info->types[scan])
+            continue;
+        switch (atomic_load(&res->state[scan][port])) {
+            case ST_OPEN:
+				return "Open";
+            case ST_CLOSED: {
+				closed = true;
+				break;
+			}
+            case ST_FILTERED: {
+				filtered = true;
+				break;
+			}   
+            case ST_UNFILTERED: {
+				unfiltered = true;
+				break;
+			}
+            default: break;
+        }
+    }
+    if (closed)
+        return "Closed";
+    if (filtered)
+        return "Filtered";
+    if (unfiltered)
+        return "Unfiltered";
+    return "Open|Filtered";
+}
+
+static const char *service_name(int port)
+{
+    struct servent *s = getservbyport(htons(port), "tcp");
+
+    if (!s)
+        s = getservbyport(htons(port), "udp");
+    return s ? s->s_name : "Unassigned";
+}
+
+static void print_table(const char *title, const t_info *info, t_results *res, bool want_open)
+{
+    char results[256];
+    int count = 0;
+
+    for (int port = 1; port < MAX_PORTS; port++)
+        if (is_port_set(info->port_bitmap, port)
+            && (strcmp(conclusion(info, res, port), "Open") == 0) == want_open)
+            count++;
+
+    printf("\n%s\n", title);
+    if (count == 0) {
+        printf("(none)\n");
+        return;
+    }
+    printf("%-6s %-18s %-*s %s\n", "Port", "Service", RES_WIDTH, "Results", "Conclusion");
+    printf("%.*s\n", 6 + 1 + 18 + 1 + RES_WIDTH + 1 + 13, line);
+
+    for (int port = 1; port < MAX_PORTS; port++) {
+        const char *concl;
+
+        if (!is_port_set(info->port_bitmap, port))
+            continue;
+        concl = conclusion(info, res, port);
+        if ((strcmp(concl, "Open") == 0) != want_open)
+            continue;
+        build_results(results, sizeof(results), info, res, port);
+        printf("%-6d %-14s %-*s   %s\n", port, service_name(port), RES_WIDTH, results, concl);
+    }
+}
+
+void print_results(const char *target, const t_info *info, t_results *res)
+{
+    printf("Scan results for %s\n", target);
+    print_table("Open ports:", info, res, true);
+    print_table("Closed/Filtered/Unfiltered ports:", info, res, false);
+}

@@ -23,8 +23,10 @@ make
 ````
 Run the program with the following command :
 ````sh
-./ft_nmap [options] --ip <hots> [--file <file>]
+sudo ./ft_nmap [options] --ip <hots> [--file <file>]
 ````
+
+$\color{red}{\large {\mathbf {⚠⚠\ You\ need\ to\ have\ root\ right\ to\ run\ the\ program\ ⚠⚠}}}$
 
 **Note :** You cannot use `--ip` and `--file` in the same command.
 You can specify either an IP address (e.g., 172.217.20.163) or a domain name (e.g., google.fr) as the target.

@@ -1,9 +1,5 @@
 #include "ft_nmap.h"
 
-static const char *state_names[] = {
-    "Unsent", "Pending", "Open", "Closed", "Filtered", "Unfiltered", "Open|Filtered"
-};
-
 static void	create_threads(const t_thread_data *data, const t_info *info)
 {
 	pthread_t	*threads = malloc(sizeof(pthread_t) * info->nb_threads);
@@ -60,22 +56,6 @@ static void settle_pending(t_results *res, const t_info *info)
             unsigned char expected = ST_PENDING;
             atomic_compare_exchange_strong(&res->state[scan][port], &expected, def);
         }
-    }
-}
-
-static void print_results(const char *target, const t_info *info, t_results *res)
-{
-    printf("Scan results for %s\n", target);
-    for (int port = 1; port < MAX_PORTS; port++) {
-        if (!is_port_set(info->port_bitmap, port))
-            continue;
-        struct servent *s = getservbyport(htons(port), "tcp");
-        printf("%5d %-12s", port, s ? s->s_name : "Unassigned");
-        for (int scan = 0; scan < SCAN_COUNT; scan++)
-            if (info->types[scan])
-                printf(" %s(%s)", scan_types[scan],
-                       state_names[atomic_load(&res->state[scan][port])]);
-        printf("\n");
     }
 }
 

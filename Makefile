@@ -1,4 +1,4 @@
-FILES 	=	ft_nmap.c parser.c parser_file.c ft_split.c utils.c scan_jobs.c target.c scan.c sender.c packet.c checksum.c capture.c
+FILES 	=	ft_nmap.c parser.c parser_file.c ft_split.c utils.c scan_jobs.c target.c scan.c sender.c packet.c checksum.c capture.c result.c
 NAME	=	ft_nmap
 CC		=	cc
 CFLAGS	+=	-Wall -Wextra -Werror

@@ -6,7 +6,7 @@
 /*   By: lle-saul <lle-saul@student.42perpignan.    +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/09/21 09:52:13 by lle-saul          #+#    #+#             */
-/*   Updated: 2026/12/14 15:59:08 by lle-saul         ###   ########.fr       */
+/*   Updated: 2026/12/15 12:33:46 by lle-saul         ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -43,7 +43,7 @@
 
 #define SRC_PORT_BASE   40000
 #define SCAN_PASSES     3
-#define SCAN_TIMEOUT_MS 1000
+#define SCAN_TIMEOUT_MS 0
 
 void finalize_tcp_checksum(uint8_t header[TCP_HEADER_SIZE],
                           struct in_addr source, struct in_addr destination);

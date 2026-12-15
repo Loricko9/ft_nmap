@@ -6,7 +6,7 @@
 /*   By: lle-saul <lle-saul@student.42perpignan.    +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/09/21 09:52:27 by lle-saul          #+#    #+#             */
-/*   Updated: 2026/12/15 10:32:42 by lle-saul         ###   ########.fr       */
+/*   Updated: 2026/12/15 13:23:56 by lle-saul         ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -24,7 +24,7 @@ void	print_info(const t_info *info, const char *ip)
 		}
 		else if (port_start != -1) {
 			if (port_start == port - 1) {
-				printf("%d, ", port - 1);
+				printf("%d ", port - 1);
 			}
 			else {
 				printf("%d-%d ", port_start, port - 1);

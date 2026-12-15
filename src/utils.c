@@ -6,7 +6,7 @@
 /*   By: lle-saul <lle-saul@student.42perpignan.    +#+  +:+       +#+        */
 /*                                                +#+#+#+#+#+   +#+           */
 /*   Created: 2026/09/21 10:23:24 by lle-saul          #+#    #+#             */
-/*   Updated: 2026/10/16 13:57:51 by lle-saul         ###   ########.fr       */
+/*   Updated: 2026/12/15 13:23:49 by lle-saul         ###   ########.fr       */
 /*                                                                            */
 /* ************************************************************************** */
 
@@ -18,6 +18,7 @@ void	ft_init_info(t_info *info)
 	info->file = NULL;
 	memset(info->port_bitmap, 0, BITMAP_SIZE);
 	memset(info->port_bitmap, 0xFF, 1024 / 8);
+	info->port_bitmap[1024 / 8] |= (1U << (1024 % 8));
 	info->nb_threads = 0;
 	for (int i = 0; i < 6; i++)
 		info->types[i] = false;

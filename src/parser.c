@@ -11,6 +11,7 @@
 /* ************************************************************************** */
 
 #include "ft_nmap.h"
+#include <errno.h>
 
 const char * const scan_types[SCAN_COUNT] = {
     "SYN", "NULL", "FIN", "XMAS", "ACK", "UDP"
@@ -48,51 +49,82 @@ bool	is_port_set(const uint8_t *bitmap, int port)
     return (false);
 }
 
-static void	port_error(char *str, char **ports_list, char **ports)
+static void	fatal(const char *msg, const char *arg)
 {
-	printf("ft_nmap: Invalid port number: %s\n", str);
-	free_tab(ports_list);
-	free_tab(ports);
+	fprintf(stderr, "ft_nmap: %s: '%s'\n", msg, arg);
 	exit(1);
+}
+
+/* Conversion stricte : tout le texte doit être un nombre dans [min, max].
+ * On vérifie tant que la valeur est un long, avant de la réduire. */
+static bool	parse_long(const char *str, long min, long max, long *out)
+{
+	char	*end;
+
+	if (!str || !isdigit((unsigned char)str[0]))
+		return (false);
+	errno = 0;
+	long value = strtol(str, &end, 10);
+	if (errno == ERANGE || *end != '\0' || value < min || value > max)
+		return (false);
+	*out = value;
+	return (true);
+}
+
+static int	count_ports(const uint8_t *bitmap)
+{
+	int	count = 0;
+
+	for (int port = 1; port < MAX_PORTS; port++)
+		if (is_port_set(bitmap, port))
+			count++;
+	return (count);
+}
+
+static void	add_port_item(char *item, t_info *info)
+{
+	char	*dash = strchr(item, '-');
+	long	start;
+	long	end;
+
+	if (dash) {
+		*dash = '\0';
+		bool ok = parse_long(item, 1, MAX_PORTS - 1, &start)
+			&& parse_long(dash + 1, 1, MAX_PORTS - 1, &end);
+		*dash = '-';
+		if (!ok)
+			fatal("Invalid port range (1-65535)", item);
+		if (start > end)
+			fatal("Descending port range", item);
+	}
+	else if (!parse_long(item, 1, MAX_PORTS - 1, &start))
+		fatal("Invalid port (1-65535)", item);
+	else
+		end = start;
+	for (long port = start; port <= end; port++)
+		set_port(info->port_bitmap, (int)port);
 }
 
 static void	parse_ports(char *arg, t_info *info)
 {
 	memset(info->port_bitmap, 0, BITMAP_SIZE);
-	for (int i = 0; arg[i]; i++) {
-		if (!((arg[i] >= '0' && arg[i] <= '9') || arg[i] == ',' || arg[i] == '-')) {
-			printf("ft_nmap: Invalid port format: %s\n", arg);
-			exit(1);
-		}
-		if (arg[i] == '-' || arg[i] == ',') {
-			if (i == 0 || arg[i + 1] == '\0' || !isdigit(arg[i - 1]) || !isdigit(arg[i + 1])) {
-				printf("ft_nmap: Invalid port range format: %s\n", arg);
-				exit(1);
-			}
-		}
-	}
-	
-	char	**ports = ft_split(arg, ",");
-	for (int i = 0; ports[i]; i++) {
-		char	**ports_list = ft_split(ports[i], "-");
-		switch (tab_len(ports_list)) {
-			case 1:
-				if (set_port(info->port_bitmap, strtol(ports_list[0], NULL, 10)) == false)
-					port_error(ports[i], ports_list, ports);
-				break;
-			case 2:
-				for (int start = strtol(ports_list[0], NULL, 10), end = strtol(ports_list[1], NULL, 10); start <= end; start++) {
-					if (set_port(info->port_bitmap, start) == false)
-						port_error(ports[i], ports_list, ports);
-				}
-				break;
-			default:
-				port_error(ports[i], ports_list, ports);
-		}
-		free_tab(ports_list);
-	}
-	free_tab(ports);
+	if (arg[0] == '\0' || arg[0] == ',' || arg[strlen(arg) - 1] == ','
+		|| strstr(arg, ",,"))
+		fatal("Invalid port list", arg);
 
+	char	**items = ft_split(arg, ",");
+	if (!items)
+		fatal("Memory allocation error", arg);
+	for (int i = 0; items[i]; i++) {
+		if (strchr(items[i], '-') != strrchr(items[i], '-')) {
+			free_tab(items);
+			fatal("Invalid port range", arg);
+		}
+		add_port_item(items[i], info);
+	}
+	free_tab(items);
+	if (count_ports(info->port_bitmap) > MAX_SCAN_PORTS)
+		fatal("Too many ports (max 1024)", arg);
 }
 
 static void	parse_ip(char *arg, t_info *info)
@@ -107,17 +139,21 @@ static void	parse_file(char *arg, t_info *info)
 
 static void	parse_speedup(char *arg, t_info *info)
 {
-	info->nb_threads = strtol(arg, NULL, 10);
-	if (info->nb_threads < 1 || info->nb_threads > 250) {
-		printf("ft_nmap: Invalid number of threads: %zu\n", info->nb_threads);
-		exit(1);
-	}
+	long	value;
+
+	if (!parse_long(arg, 0, 250, &value))
+		fatal("Invalid number of threads (0-250)", arg);
+	info->nb_threads = (size_t)value;
 }
 
 static void	parse_scan(char *arg, t_info *info)
 {
 	char **types = ft_split(arg, "/, ");
 
+	if (!types || !types[0]) {
+		free_tab(types);
+		fatal("Invalid scan type", arg);
+	}
 	bool found;
 	for (int i = 0; types[i]; i++) {
 		found = false;
@@ -129,7 +165,7 @@ static void	parse_scan(char *arg, t_info *info)
 			}
 		}
 		if (!found) {
-			printf("ft_nmap: Invalid scan type: %s\n", types[i]);
+			fprintf(stderr, "ft_nmap: Invalid scan type: '%s' (SYN/NULL/FIN/XMAS/ACK/UDP)\n", types[i]);
 			free_tab(types);
 			exit(1);
 		}
@@ -156,31 +192,25 @@ void	check_flags(int ac, char **av, t_info *info)
 {
 	char *flag[] = {"--help", "--ports", "--ip", "--file", "--speedup", "--scan", NULL};
 	FuncParser parser[] = {&parse_help, &parse_ports, &parse_ip, &parse_file, &parse_speedup, &parse_scan};
-	
-	bool found_flag;
+
 	for (int i = 1; i < ac; i++)
 	{
-		found_flag = false;
-		for (int j = 0; j < 6; j++) {
-			if (strcmp(av[i], flag[j]) == 0 && (av[i + 1] || j == 0)) {
-				parser[j](av[i + 1], info);
-				found_flag = true;
-				i++;
-				break;
-			}
-		}
-		if (!av[i + 1] && !found_flag) {
-			printf("ft_nmap: Missing argument for flag: %s\n", av[i]);
+		int j = 0;
+		while (flag[j] && strcmp(av[i], flag[j]) != 0)
+			j++;
+		if (!flag[j]) {
+			fprintf(stderr, "ft_nmap: %s: %s\n",
+				av[i][0] == '-' ? "Unknown flag" : "Unknown argument", av[i]);
 			exit(1);
 		}
-		else if (av[i][0] == '-' && !found_flag) {
-			printf("ft_nmap: Unknown flag: %s\n", av[i]);
+		if (j == 0)
+			parse_help(NULL, info);
+		/* la valeur doit exister et ne pas être elle-même un flag */
+		if (i + 1 >= ac || strncmp(av[i + 1], "--", 2) == 0) {
+			fprintf(stderr, "ft_nmap: Missing value for flag: %s\n", av[i]);
 			exit(1);
 		}
-		else if (!found_flag) {
-			printf("ft_nmap: Unknown argument: %s\n", av[i]);
-			exit(1);
-		}
+		parser[j](av[++i], info);
 	}
 	check_type_end(info);
 }

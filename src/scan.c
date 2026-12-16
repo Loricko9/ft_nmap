@@ -1,18 +1,23 @@
 #include "ft_nmap.h"
 
-static void	create_threads(const t_thread_data *data, const t_info *info)
+/* Lance n workers ; si aucun thread ne peut être créé, le thread
+ * principal fait le travail lui-même. */
+static void	create_threads(const t_thread_data *data, size_t n)
 {
-	pthread_t	*threads = malloc(sizeof(pthread_t) * info->nb_threads);
-	if (!threads) {
-		printf("ft_nmap: Memory allocation error\n");
-		exit(1);
+	pthread_t	*threads = malloc(sizeof(pthread_t) * n);
+	size_t		created = 0;
+
+	if (threads) {
+		while (created < n
+			&& pthread_create(&threads[created], NULL, scan_worker, (void *)data) == 0)
+			created++;
 	}
-	for (size_t i = 0; i < info->nb_threads; i++) {
-		pthread_create(&threads[i], NULL, scan_worker, (void *)data);
-	}
-	for (size_t i = 0; i < info->nb_threads; i++) {
+	if (created < n)
+		fprintf(stderr, "ft_nmap: only %zu/%zu threads created\n", created, n);
+	if (created == 0)
+		scan_worker((void *)data);
+	for (size_t i = 0; i < created; i++)
 		pthread_join(threads[i], NULL);
-	}
 	free(threads);
 }
 
@@ -36,13 +41,66 @@ static int open_udp_socket(struct in_addr source)
     return fd;
 }
 
-static void run_pass(const t_thread_data *data, const t_info *info)
+static void run_jobs(const t_thread_data *data, const t_info *info)
 {
-    atomic_store(&current_port, 1);
-    if (info->nb_threads == 0)
+    size_t n = info->nb_threads;
+
+    atomic_store(&current_job, 0);
+    if (n > (size_t)data->nb_jobs)
+        n = data->nb_jobs;          /* inutile d'avoir plus de threads que de jobs */
+    if (n == 0)
         scan_worker((void *)data);
     else
-        create_threads(data, info);
+        create_threads(data, n);
+}
+
+static int count_pending_udp(const t_thread_data *data)
+{
+    int pending = 0;
+
+    for (int i = 0; i < data->nb_ports; i++)
+        if (atomic_load(&data->results->state[SCAN_UDP][data->ports[i]]) == ST_PENDING)
+            pending++;
+    return pending;
+}
+
+/* Une cible qui répond « ICMP port unreachable » le fait à ~1/s : on renvoie
+ * les sondes UDP sans réponse tant que chaque tour apporte du nouveau. */
+static void retry_udp(const t_thread_data *data, t_capture *cap)
+{
+    int pending = count_pending_udp(data);
+
+    for (int round = 0; round < UDP_RETRY_MAX && pending > 0; round++) {
+        if (atomic_load(&cap->udp_unreach) == 0)
+            return;                 /* la cible ne répond jamais en ICMP : le silence est fiable */
+        for (int i = 0; i < data->nb_ports; i++)
+            if (atomic_load(&data->results->state[SCAN_UDP][data->ports[i]]) == ST_PENDING)
+                send_udp_probe(data, data->ports[i]);
+        usleep(UDP_RETRY_GAP_MS * 1000);
+        int now = count_pending_udp(data);
+        if (now == pending)
+            return;                 /* aucun progrès : les restants sont Open|Filtered */
+        pending = now;
+    }
+}
+
+/* Transforme le bitmap en tableau de ports, pour découper en jobs */
+static int *collect_ports(const t_info *info, int *count)
+{
+    int n = 0;
+
+    for (int port = 1; port < MAX_PORTS; port++)
+        if (is_port_set(info->port_bitmap, port))
+            n++;
+    int *ports = malloc(sizeof(int) * (n ? n : 1));
+    if (!ports)
+        return NULL;
+    n = 0;
+    for (int port = 1; port < MAX_PORTS; port++)
+        if (is_port_set(info->port_bitmap, port))
+            ports[n++] = port;
+    *count = n;
+    return ports;
 }
 
 static void settle_pending(t_results *res, const t_info *info)
@@ -72,7 +130,6 @@ bool preview_target(const char *target, const t_info *info)
         return false;
     }
 
-    printf("IPv4 target: %s\n", target);
     destination.sin_family = AF_INET;
 
     if (inet_ntop(AF_INET, &destination.sin_addr, target_text, sizeof(target_text)) == NULL)
@@ -80,6 +137,9 @@ bool preview_target(const char *target, const t_info *info)
         perror("ft_nmap: inet_ntop");
         return false;
     }
+
+    printf("IP address : %s\nScanning..\n", target_text);
+    fflush(stdout);
 
     if (!find_source_ipv4(destination.sin_addr, &source))
         return false;
@@ -94,10 +154,15 @@ bool preview_target(const char *target, const t_info *info)
     if (info->types[SCAN_UDP] && (udp_fd = open_udp_socket(source)) == -1)
         return false;
 
+    int nb_ports = 0;
+    int *ports = collect_ports(info, &nb_ports);
     t_results *results = calloc(1, sizeof(*results));
-    if (!results) {
+    if (!results || !ports) {
+        fprintf(stderr, "ft_nmap: Memory allocation error\n");
         if (udp_fd != -1)
             close(udp_fd);
+        free(results);
+        free(ports);
         return false;
     }
 
@@ -106,6 +171,7 @@ bool preview_target(const char *target, const t_info *info)
         if (udp_fd != -1)
             close(udp_fd);
         free(results);
+        free(ports);
         return false;
     }
 
@@ -113,22 +179,29 @@ bool preview_target(const char *target, const t_info *info)
         .target = target,
         .source = source,
         .destination = destination.sin_addr,
-        .port_bitmap = info->port_bitmap,
+        .ports = ports,
+        .nb_ports = nb_ports,
+        .nb_jobs = (nb_ports + PORTS_PER_JOB - 1) / PORTS_PER_JOB,
         .types = info->types,
         .results = results,
         .udp_fd = udp_fd
     };
 
-    for (int pass = 0; pass < SCAN_PASSES; pass++) {
-        run_pass(&data, info);
-        usleep(SCAN_TIMEOUT_MS * 1000);
-    }
-
+    struct timespec start, end;
+    clock_gettime(CLOCK_MONOTONIC, &start);
+    run_jobs(&data, info);
+    if (info->types[SCAN_UDP])
+        retry_udp(&data, &cap);
     capture_stop(&cap);
+    settle_pending(results, info);
+    clock_gettime(CLOCK_MONOTONIC, &end);
+
     if (udp_fd != -1)
         close(udp_fd);
-    settle_pending(results, info);
+    printf("Scan took %.5f secs\n", (end.tv_sec - start.tv_sec)
+           + (end.tv_nsec - start.tv_nsec) / 1e9);
     print_results(target, info, results);
     free(results);
+    free(ports);
     return true;
 }

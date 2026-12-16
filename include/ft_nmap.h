@@ -31,6 +31,7 @@
 
 #define MAX_PORTS 65536
 #define BITMAP_SIZE (MAX_PORTS / 8)
+#define MAX_SCAN_PORTS 1024
 
 #define TCP_HEADER_SIZE 20
 
@@ -42,13 +43,21 @@
 #define TCP_FLAG_URG 0x20
 
 #define SRC_PORT_BASE   40000
-#define SCAN_PASSES     3
-#define SCAN_TIMEOUT_MS 0
+
+/* Un job = un lot de ports qu'un worker envoie puis attend */
+#define PORTS_PER_JOB    32
+/* Attente max des réponses d'un job, par tentative (envoi + 1 renvoi) */
+#define PROBE_WAIT_MS    350
+#define PROBE_RETRIES    1
+#define POLL_US          2000
+/* UDP : les cibles limitent les ICMP « port unreachable » (~1/s) */
+#define UDP_RETRY_MAX    15
+#define UDP_RETRY_GAP_MS 1000
 
 void finalize_tcp_checksum(uint8_t header[TCP_HEADER_SIZE],
                           struct in_addr source, struct in_addr destination);
 
-extern atomic_int current_port;
+extern atomic_int current_job;
 typedef enum e_scan_type
 {
 	SCAN_SYN = 0,
@@ -90,7 +99,9 @@ typedef struct s_thread_data
 	const char		*target;
 	struct in_addr	source;
 	struct in_addr	destination;
-	const uint8_t	*port_bitmap;
+	const int		*ports;
+	int				nb_ports;
+	int				nb_jobs;
 	const bool		*types;
 	t_results		*results;
 	int				udp_fd;
@@ -102,6 +113,7 @@ typedef struct s_capture
 	int				link_len;
 	struct in_addr	target;
 	t_results		*results;
+	atomic_int		udp_unreach;
 	atomic_bool		stop;
 	pthread_t		thread;
 } t_capture;
@@ -128,6 +140,7 @@ int		tab_len(char **tab);
 
 /*scan_jobs.c*/
 void	*scan_worker(void *arg);
+bool	send_udp_probe(const t_thread_data *data, int port);
 
 /*target.c*/
 bool	prepare_ipv4_target(const char *text, struct in_addr *address);

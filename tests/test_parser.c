@@ -237,19 +237,23 @@ static void test_check_flags(void)
 
 	/* subject requirements the parser does not meet yet (tmp/parser_issue.txt) */
 	/* 0 threads is the subject's default, so asking for it explicitly must work */
-	expect("speedup 0 is valid (subject default)", ARGS("--speedup", "0", "--ip", "127.0.0.1"), check_speedup_0, ACCEPTED, KNOWN_BUG);
+	expect("speedup 0 is valid (subject default)", ARGS("--speedup", "0", "--ip", "127.0.0.1"), check_speedup_0, ACCEPTED, OK);
 	/* another flag must not be taken as --ip's value */
-	expect("flag used as a value", ARGS("--ip", "--help"), NULL, REJECTED, KNOWN_BUG);
+	expect("flag used as a value", ARGS("--ip", "--help"), NULL, REJECTED, OK);
 	/* the subject caps a scan at 1024 ports */
-	expect("more than 1024 ports", ARGS("--ports", "1-1025", "--ip", "127.0.0.1"), NULL, REJECTED, KNOWN_BUG);
+	expect("more than 1024 ports", ARGS("--ports", "1-1025", "--ip", "127.0.0.1"), NULL, REJECTED, OK);
 	/* a range whose start is above its end selects nothing, so it must be refused */
-	expect("descending range", ARGS("--ports", "100-1", "--ip", "127.0.0.1"), NULL, REJECTED, KNOWN_BUG);
+	expect("descending range", ARGS("--ports", "100-1", "--ip", "127.0.0.1"), NULL, REJECTED, OK);
 	/* an empty --ports value selects nothing, so it must be refused */
-	expect("empty port list", ARGS("--ports", "", "--ip", "127.0.0.1"), NULL, REJECTED, KNOWN_BUG);
+	expect("empty port list", ARGS("--ports", "", "--ip", "127.0.0.1"), NULL, REJECTED, OK);
 	/* a huge number must not wrap around to a small valid port (2^32 + 1 becomes 1) */
-	expect("port overflowing int", ARGS("--ports", "4294967297", "--ip", "127.0.0.1"), NULL, REJECTED, KNOWN_BUG);
+	expect("port overflowing int", ARGS("--ports", "4294967297", "--ip", "127.0.0.1"), NULL, REJECTED, OK);
 	/* trailing characters after the number must be refused, not ignored */
-	expect("speedup with junk", ARGS("--speedup", "2junk", "--ip", "127.0.0.1"), NULL, REJECTED, KNOWN_BUG);
+	expect("speedup with junk", ARGS("--speedup", "2junk", "--ip", "127.0.0.1"), NULL, REJECTED, OK);
+	/* exactly 1024 ports, even high ones, is the allowed maximum */
+	expect("1024 high ports allowed", ARGS("--ports", "40000-41023", "--ip", "127.0.0.1"), NULL, ACCEPTED, OK);
+	/* an empty scan list is an error, not "all scans" */
+	expect("empty scan list", ARGS("--scan", "", "--ip", "127.0.0.1"), NULL, REJECTED, OK);
 }
 
 /* ---------- port bitmap ---------- */
@@ -362,7 +366,7 @@ static void test_host_file(void)
 	expect_hosts("hosts empty file", "", NULL, OK);
 	/* a file of blank lines counts as empty
 	 * (known bug: returns an empty list instead of NULL, so main scans nothing and says nothing) */
-	expect_hosts("hosts blank-only file is empty", "\n  \n\n", NULL, KNOWN_BUG);
+	expect_hosts("hosts blank-only file is empty", "\n  \n\n", NULL, OK);
 
 	/* a file that cannot be opened makes the program exit with status 1 */
 	fflush(stdout);

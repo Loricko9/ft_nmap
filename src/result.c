@@ -1,12 +1,10 @@
 #include "ft_nmap.h"
 
-#define RES_WIDTH 72
 
 static const char *state_names[] = {
     "Unsent", "Pending", "Open", "Closed", "Filtered", "Unfiltered", "Open|Filtered"
 };
 
-static const char *line = "----------------------------------------------------------------------------------------------------------------------";
 
 static void build_results(char *buf, size_t size, const t_info *info, t_results *res, int port)
 {
@@ -58,16 +56,22 @@ static const char *conclusion(const t_info *info, t_results *res, int port)
     return "Open|Filtered";
 }
 
-static const char *service_name(int port)
+static const char *service_name(const t_info *info, int port)
 {
-    struct servent *s = getservbyport(htons(port), "tcp");
+    bool udp_only = info->types[SCAN_UDP];
+
+    for (int scan = 0; scan < SCAN_UDP; scan++)
+        if (info->types[scan])
+            udp_only = false;
+    struct servent *s = getservbyport(htons(port), udp_only ? "udp" : "tcp");
 
     if (!s)
-        s = getservbyport(htons(port), "udp");
+        s = getservbyport(htons(port), udp_only ? "tcp" : "udp");
     return s ? s->s_name : "Unassigned";
 }
 
-static void print_table(const char *title, const t_info *info, t_results *res, bool want_open)
+static void print_table(const char *title, const t_info *info, t_results *res, bool want_open,
+                        int width)
 {
     char results[256];
     int count = 0;
@@ -82,8 +86,10 @@ static void print_table(const char *title, const t_info *info, t_results *res, b
         printf("(none)\n");
         return;
     }
-    printf("%-6s %-18s %-*s %s\n", "Port", "Service", RES_WIDTH, "Results", "Conclusion");
-    printf("%.*s\n", 6 + 1 + 18 + 1 + RES_WIDTH + 1 + 13, line);
+    printf("%-6s %-18s %-*s  %s\n", "Port", "Service", width, "Results", "Conclusion");
+    for (int i = 0; i < 6 + 1 + 18 + 1 + width + 2 + 13; i++)
+        putchar('-');
+    putchar('\n');
 
     for (int port = 1; port < MAX_PORTS; port++) {
         const char *concl;
@@ -94,13 +100,24 @@ static void print_table(const char *title, const t_info *info, t_results *res, b
         if ((strcmp(concl, "Open") == 0) != want_open)
             continue;
         build_results(results, sizeof(results), info, res, port);
-        printf("%-6d %-14s %-*s   %s\n", port, service_name(port), RES_WIDTH, results, concl);
+        printf("%-6d %-18s %-*s  %s\n", port, service_name(info, port), width, results, concl);
     }
 }
 
 void print_results(const char *target, const t_info *info, t_results *res)
 {
+    char results[256];
+    int width = (int)strlen("Results");
+
+    /* la colonne Results prend la largeur du plus long résultat affiché */
+    for (int port = 1; port < MAX_PORTS; port++) {
+        if (!is_port_set(info->port_bitmap, port))
+            continue;
+        build_results(results, sizeof(results), info, res, port);
+        if ((int)strlen(results) > width)
+            width = (int)strlen(results);
+    }
     printf("Scan results for %s\n", target);
-    print_table("Open ports:", info, res, true);
-    print_table("Closed/Filtered/Unfiltered ports:", info, res, false);
+    print_table("Open ports:", info, res, true, width);
+    print_table("Closed/Filtered/Unfiltered ports:", info, res, false, width);
 }

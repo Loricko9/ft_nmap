@@ -77,8 +77,10 @@ static void handle_icmp(t_capture *cap, const uint8_t *icmp, size_t len,
     uint8_t code = icmp[1];
     bool from_target = (memcmp(outer_src, &cap->target.s_addr, 4) == 0);
 
-    if (udp_probe && code == 3 && from_target)
+    if (udp_probe && code == 3 && from_target) {
+        atomic_fetch_add(&cap->udp_unreach, 1);
         set_state(cap, scan, port, ST_CLOSED);
+    }
     else if (code == 1 || code == 2 || code == 3 || code == 9
              || code == 10 || code == 13)
         set_state(cap, scan, port, ST_FILTERED);
@@ -145,6 +147,7 @@ bool capture_start(t_capture *cap, struct in_addr target, t_results *results)
     cap->target = target;
     cap->results = results;
     atomic_init(&cap->stop, false);
+    atomic_init(&cap->udp_unreach, 0);
 
     cap->handle = pcap_create("any", err);
     if (!cap->handle) {

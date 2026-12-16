@@ -1,7 +1,7 @@
 #include "ft_nmap.h"
 #include <errno.h>
 
-atomic_int current_port = 1;
+atomic_int current_job = 0;
 
 static const uint8_t scan_flags[SCAN_COUNT] = {
     [SCAN_SYN]  = TCP_FLAG_SYN,
@@ -46,7 +46,7 @@ static size_t udp_payload(int port, uint8_t *buf, size_t max)
     return 0;
 }
 
-static bool send_udp_probe(const t_thread_data *data, int port)
+bool send_udp_probe(const t_thread_data *data, int port)
 {
     struct sockaddr_in to = {0};
     uint8_t payload[64];
@@ -75,35 +75,95 @@ static bool send_tcp_probe(int fd, const t_thread_data *data, int scan, int port
     return true;
 }
 
+/* Envoie les sondes d'un port. Premier envoi : UNSENT -> PENDING.
+ * Renvoi : uniquement les cases encore PENDING (pas encore de réponse). */
+static void send_port_probes(int fd, const t_thread_data *data, int port, bool resend)
+{
+    for (int scan = 0; scan < SCAN_COUNT; scan++) {
+        if (!data->types[scan])
+            continue;
+        atomic_uchar *cell = &data->results->state[scan][port];
+        if (resend) {
+            if (atomic_load(cell) != ST_PENDING)
+                continue;
+        }
+        else {
+            unsigned char st = ST_UNSENT;
+            if (!atomic_compare_exchange_strong(cell, &st, ST_PENDING))
+                continue;
+        }
+        if (scan == SCAN_UDP)
+            send_udp_probe(data, port);
+        else if (fd != -1)
+            send_tcp_probe(fd, data, scan, port);
+    }
+}
+
+/* Vrai quand plus aucune case du job n'attend de réponse */
+static bool job_settled(const t_thread_data *data, int first, int last)
+{
+    for (int i = first; i < last; i++)
+        for (int scan = 0; scan < SCAN_COUNT; scan++)
+            if (data->types[scan]
+                && atomic_load(&data->results->state[scan][data->ports[i]]) == ST_PENDING)
+                return false;
+    return true;
+}
+
+static long elapsed_ms(const struct timespec *start)
+{
+    struct timespec now;
+
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (now.tv_sec - start->tv_sec) * 1000
+           + (now.tv_nsec - start->tv_nsec) / 1000000;
+}
+
+/* Attend les réponses (remplies par le thread de capture) jusqu'à ce que
+ * le job soit réglé ou que PROBE_WAIT_MS soit écoulé. */
+static bool wait_job(const t_thread_data *data, int first, int last)
+{
+    struct timespec start;
+
+    clock_gettime(CLOCK_MONOTONIC, &start);
+    while (!job_settled(data, first, last)) {
+        if (elapsed_ms(&start) >= PROBE_WAIT_MS)
+            return false;
+        usleep(POLL_US);
+    }
+    return true;
+}
+
 void *scan_worker(void *arg)
 {
     const t_thread_data *data = (const t_thread_data *)arg;
+    bool need_tcp = false;
 
-    int fd = open_tcp_sender(data->source);
-    if (fd == -1)
+    for (int scan = 0; scan < SCAN_COUNT; scan++)
+        if (data->types[scan] && scan != SCAN_UDP)
+            need_tcp = true;
+
+    int fd = -1;
+    if (need_tcp && (fd = open_tcp_sender(data->source)) == -1)
         return NULL;
 
     while (1) {
-        int port = atomic_fetch_add(&current_port, 1);
-        if (port >= MAX_PORTS)
+        int job = atomic_fetch_add(&current_job, 1);
+        if (job >= data->nb_jobs)
             break;
-        if (!is_port_set(data->port_bitmap, port))
-            continue;
-        for (int scan = 0; scan < SCAN_COUNT; scan++) {
-            if (!data->types[scan])
-                continue;
+        int first = job * PORTS_PER_JOB;
+        int last = first + PORTS_PER_JOB;
+        if (last > data->nb_ports)
+            last = data->nb_ports;
 
-            atomic_uchar *cell = &data->results->state[scan][port];
-            unsigned char st = ST_UNSENT;
-            if (!atomic_compare_exchange_strong(cell, &st, ST_PENDING)
-                && st != ST_PENDING)
-                continue;
-            if (scan == SCAN_UDP)
-                send_udp_probe(data, port);
-            else
-                send_tcp_probe(fd, data, scan, port);
+        for (int attempt = 0; attempt <= PROBE_RETRIES; attempt++) {
+            for (int i = first; i < last; i++)
+                send_port_probes(fd, data, data->ports[i], attempt > 0);
+            if (wait_job(data, first, last))
+                break;
         }
     }
-    close(fd);
+    if (fd != -1)
+        close(fd);
     return NULL;
 }

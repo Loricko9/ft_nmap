@@ -146,6 +146,10 @@ void *scan_worker(void *arg)
     int fd = -1;
     if (need_tcp && (fd = open_tcp_sender(data->source)) == -1)
         return NULL;
+    if (fd != -1 && !apply_ttl(fd, data->ttl)) {
+        close(fd);
+        return NULL;
+    }
 
     while (1) {
         int job = atomic_fetch_add(&current_job, 1);

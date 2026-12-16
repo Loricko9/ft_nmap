@@ -23,3 +23,15 @@ int open_tcp_sender(struct in_addr source)
 
     return fd;
 }
+
+/* Bonus --ttl : durée de vie (nombre de routeurs traversés) des sondes */
+bool apply_ttl(int fd, int ttl)
+{
+    if (ttl == 0)
+        return true;
+    if (setsockopt(fd, IPPROTO_IP, IP_TTL, &ttl, sizeof(ttl)) == -1) {
+        perror("ft_nmap: setsockopt IP_TTL");
+        return false;
+    }
+    return true;
+}

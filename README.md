@@ -40,7 +40,15 @@ The program supports the following options :
 | ---- | ----- |
 | --ip | IP or hostname to analyse |
 | --file | Path to a file containing a list of IP addresses or hostnames to scan. |
-| --types | List of scan type to perform. **Default all scan perform** |
+| --scan | List of scan types to perform (SYN/NULL/FIN/XMAS/ACK/UDP). **Default all scans** |
 | --ports | Ports selection (e.g., `--ports 20-89,106`). **Default 1-1024** |
 | --speedup | Number of threads to use to speed up the scan. **Default 0** |
 | --help | Display the help page |
+| --ttl | *(bonus)* Time-to-live of the probes, 1-255. **Default: system value** |
+| --open | *(bonus)* Show only open ports, summarize the others in one line |
+
+## Bonus
+
+- **DNS management**: hostnames are resolved to IPv4 (`getaddrinfo`), and the scanned IP is resolved back to its name (reverse DNS, `getnameinfo`), shown as `rDNS record for 45.33.32.156: scanme.nmap.org`. The reverse lookup runs in its own thread during the scan, so a slow DNS server does not lengthen the run (it is dropped if not answered within 500 ms).
+- **`--ttl N`**: sets the IP time-to-live of every probe (`setsockopt(IP_TTL)` on the raw TCP socket and on the UDP socket), like nmap's `--ttl`.
+- **`--open`**: displays only open ports, like nmap's `--open`.

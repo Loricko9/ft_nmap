@@ -171,6 +171,10 @@ static bool check_speedup_0(const t_info *info) { return info->nb_threads == 0; 
 static bool check_speedup_1(const t_info *info) { return info->nb_threads == 1; }
 static bool check_speedup_250(const t_info *info) { return info->nb_threads == 250; }
 
+static bool check_ttl_64(const t_info *info) { return info->ttl == 64; }
+static bool check_open(const t_info *info) { return info->only_open && info->ttl == 0; }
+static bool check_bonus_defaults(const t_info *info) { return !info->only_open && info->ttl == 0; }
+
 static bool check_file(const t_info *info)
 {
 	return info->file && strcmp(info->file, "hosts.txt") == 0 && !info->ip;
@@ -254,6 +258,15 @@ static void test_check_flags(void)
 	expect("1024 high ports allowed", ARGS("--ports", "40000-41023", "--ip", "127.0.0.1"), NULL, ACCEPTED, OK);
 	/* an empty scan list is an error, not "all scans" */
 	expect("empty scan list", ARGS("--scan", "", "--ip", "127.0.0.1"), NULL, REJECTED, OK);
+
+	/* bonus: --ttl takes 1-255, --open takes no value, both off by default */
+	expect("bonus defaults off", ARGS("--ip", "127.0.0.1"), check_bonus_defaults, ACCEPTED, OK);
+	expect("ttl 64", ARGS("--ttl", "64", "--ip", "127.0.0.1"), check_ttl_64, ACCEPTED, OK);
+	expect("ttl 0 rejected", ARGS("--ttl", "0", "--ip", "127.0.0.1"), NULL, REJECTED, OK);
+	expect("ttl 256 rejected", ARGS("--ttl", "256", "--ip", "127.0.0.1"), NULL, REJECTED, OK);
+	expect("ttl without value", ARGS("--ip", "127.0.0.1", "--ttl"), NULL, REJECTED, OK);
+	expect("open flag", ARGS("--open", "--ip", "127.0.0.1"), check_open, ACCEPTED, OK);
+	expect("open flag last", ARGS("--ip", "127.0.0.1", "--open"), check_open, ACCEPTED, OK);
 }
 
 /* ---------- port bitmap ---------- */

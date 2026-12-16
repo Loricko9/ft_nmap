@@ -29,6 +29,9 @@ static void	parse_help(char *arg, t_info *info)
 	printf("--file\tFile name containing IP addresses to scan,\n");
 	printf("--speedup\t[250 max] number of parallel threads to use\n");
 	printf("--scan\tSYN/NULL/FIN/XMAS/ACK/UDP\n");
+	printf("\nBonus:\n");
+	printf("--open\tshow only open ports\n");
+	printf("--ttl\t[1-255] time-to-live of the probes\n");
 	exit(0);
 }
 
@@ -146,6 +149,15 @@ static void	parse_speedup(char *arg, t_info *info)
 	info->nb_threads = (size_t)value;
 }
 
+static void	parse_ttl(char *arg, t_info *info)
+{
+	long	value;
+
+	if (!parse_long(arg, 1, 255, &value))
+		fatal("Invalid TTL (1-255)", arg);
+	info->ttl = (int)value;
+}
+
 static void	parse_scan(char *arg, t_info *info)
 {
 	char **types = ft_split(arg, "/, ");
@@ -190,8 +202,10 @@ static void check_type_end(t_info *info)
 
 void	check_flags(int ac, char **av, t_info *info)
 {
-	char *flag[] = {"--help", "--ports", "--ip", "--file", "--speedup", "--scan", NULL};
-	FuncParser parser[] = {&parse_help, &parse_ports, &parse_ip, &parse_file, &parse_speedup, &parse_scan};
+	char *flag[] = {"--help", "--ports", "--ip", "--file", "--speedup", "--scan",
+		"--ttl", "--open", NULL};
+	FuncParser parser[] = {&parse_help, &parse_ports, &parse_ip, &parse_file, &parse_speedup,
+		&parse_scan, &parse_ttl, NULL};
 
 	for (int i = 1; i < ac; i++)
 	{
@@ -205,6 +219,10 @@ void	check_flags(int ac, char **av, t_info *info)
 		}
 		if (j == 0)
 			parse_help(NULL, info);
+		if (strcmp(flag[j], "--open") == 0) {	/* flag sans valeur */
+			info->only_open = true;
+			continue;
+		}
 		/* la valeur doit exister et ne pas être elle-même un flag */
 		if (i + 1 >= ac || strncmp(av[i + 1], "--", 2) == 0) {
 			fprintf(stderr, "ft_nmap: Missing value for flag: %s\n", av[i]);

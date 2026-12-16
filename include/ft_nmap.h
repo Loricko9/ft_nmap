@@ -92,6 +92,8 @@ typedef struct s_info
 	uint8_t port_bitmap[BITMAP_SIZE];
 	size_t  nb_threads;
 	bool	types[6];
+	bool	only_open;		/* bonus --open : n'afficher que les ports ouverts */
+	int		ttl;			/* bonus --ttl : 0 = TTL par défaut du système */
 } t_info;
 
 typedef struct s_thread_data
@@ -105,6 +107,7 @@ typedef struct s_thread_data
 	const bool		*types;
 	t_results		*results;
 	int				udp_fd;
+	int				ttl;
 } t_thread_data;
 
 typedef struct s_capture
@@ -148,6 +151,7 @@ bool	find_source_ipv4(struct in_addr target, struct in_addr *source);
 
 /* sender.c */
 int	open_tcp_sender(struct in_addr source);
+bool	apply_ttl(int fd, int ttl);
 
 /* scan.c */
 bool	preview_target(const char *target, const t_info *info);

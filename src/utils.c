@@ -20,6 +20,8 @@ void	ft_init_info(t_info *info)
 	memset(info->port_bitmap, 0xFF, 1024 / 8);
 	info->port_bitmap[1024 / 8] |= (1U << (1024 % 8));
 	info->nb_threads = 0;
+	info->only_open = false;
+	info->ttl = 0;
 	for (int i = 0; i < 6; i++)
 		info->types[i] = false;
 }

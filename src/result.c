@@ -119,5 +119,15 @@ void print_results(const char *target, const t_info *info, t_results *res)
     }
     printf("Scan results for %s\n", target);
     print_table("Open ports:", info, res, true, width);
-    print_table("Closed/Filtered/Unfiltered ports:", info, res, false, width);
+    if (!info->only_open) {
+        print_table("Closed/Filtered/Unfiltered ports:", info, res, false, width);
+        return;
+    }
+    /* Bonus --open : on résume les autres ports en une ligne, comme nmap */
+    int hidden = 0;
+    for (int port = 1; port < MAX_PORTS; port++)
+        if (is_port_set(info->port_bitmap, port)
+            && strcmp(conclusion(info, res, port), "Open") != 0)
+            hidden++;
+    printf("\nNot shown: %d closed/filtered/unfiltered ports (--open)\n", hidden);
 }

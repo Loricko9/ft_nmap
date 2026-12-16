@@ -21,7 +21,7 @@ static void	create_threads(const t_thread_data *data, size_t n)
 	free(threads);
 }
 
-static int open_udp_socket(struct in_addr source)
+static int open_udp_socket(struct in_addr source, int ttl)
 {
     struct sockaddr_in me = {0};
     int fd = socket(AF_INET, SOCK_DGRAM, 0);
@@ -35,6 +35,10 @@ static int open_udp_socket(struct in_addr source)
     me.sin_port = htons(SRC_PORT_BASE + SCAN_UDP);
     if (bind(fd, (struct sockaddr *)&me, sizeof(me)) == -1) {
         perror("ft_nmap: udp bind");
+        close(fd);
+        return -1;
+    }
+    if (!apply_ttl(fd, ttl)) {
         close(fd);
         return -1;
     }
@@ -138,7 +142,13 @@ bool preview_target(const char *target, const t_info *info)
         return false;
     }
 
-    printf("IP address : %s\nScanning..\n", target_text);
+    /* Bonus DNS : résolution inverse (IP -> nom), comme le fait nmap */
+    char rdns[NI_MAXHOST];
+    if (getnameinfo((struct sockaddr *)&destination, sizeof(destination),
+                    rdns, sizeof(rdns), NULL, 0, NI_NAMEREQD) == 0)
+        printf("IP address : %s (rDNS: %s)\nScanning..\n", target_text, rdns);
+    else
+        printf("IP address : %s\nScanning..\n", target_text);
     fflush(stdout);
 
     if (!find_source_ipv4(destination.sin_addr, &source))
@@ -151,7 +161,7 @@ bool preview_target(const char *target, const t_info *info)
     }
 
     int udp_fd = -1;
-    if (info->types[SCAN_UDP] && (udp_fd = open_udp_socket(source)) == -1)
+    if (info->types[SCAN_UDP] && (udp_fd = open_udp_socket(source, info->ttl)) == -1)
         return false;
 
     int nb_ports = 0;
@@ -184,7 +194,8 @@ bool preview_target(const char *target, const t_info *info)
         .nb_jobs = (nb_ports + PORTS_PER_JOB - 1) / PORTS_PER_JOB,
         .types = info->types,
         .results = results,
-        .udp_fd = udp_fd
+        .udp_fd = udp_fd,
+        .ttl = info->ttl
     };
 
     struct timespec start, end;

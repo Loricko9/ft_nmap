@@ -43,6 +43,10 @@ static void	print_info(const t_info *info, const char *target)
 		if (info->types[scan])
 			printf(" %s", scan_types[scan]);
 	printf("\nNo of threads : %zu\n", info->nb_threads);
+	if (info->ttl)
+		printf("TTL : %d\n", info->ttl);
+	if (info->only_open)
+		printf("Display : open ports only\n");
 }
 
 int	main(int ac, char **av)

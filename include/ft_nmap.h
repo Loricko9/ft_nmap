@@ -50,6 +50,8 @@
 #define PROBE_WAIT_MS    350
 #define PROBE_RETRIES    1
 #define POLL_US          2000
+/* Bonus DNS inverse : attente max après son lancement, s'il finit après le scan */
+#define RDNS_WAIT_MS     500
 /* UDP : les cibles limitent les ICMP « port unreachable » (~1/s) */
 #define UDP_RETRY_MAX    15
 #define UDP_RETRY_GAP_MS 1000

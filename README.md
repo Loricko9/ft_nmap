@@ -49,6 +49,6 @@ The program supports the following options :
 
 ## Bonus
 
-- **DNS management**: hostnames are resolved to IPv4 (`getaddrinfo`), and the scanned IP is resolved back to its name (reverse DNS, `getnameinfo`), shown as `IP address : 45.33.32.156 (rDNS: scanme.nmap.org)`.
+- **DNS management**: hostnames are resolved to IPv4 (`getaddrinfo`), and the scanned IP is resolved back to its name (reverse DNS, `getnameinfo`), shown as `rDNS record for 45.33.32.156: scanme.nmap.org`. The reverse lookup runs in its own thread during the scan, so a slow DNS server does not lengthen the run (it is dropped if not answered within 500 ms).
 - **`--ttl N`**: sets the IP time-to-live of every probe (`setsockopt(IP_TTL)` on the raw TCP socket and on the UDP socket), like nmap's `--ttl`.
 - **`--open`**: displays only open ports, like nmap's `--open`.

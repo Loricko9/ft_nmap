@@ -121,6 +121,73 @@ static void settle_pending(t_results *res, const t_info *info)
     }
 }
 
+/* Bonus DNS inverse (IP -> nom), fait dans un thread PENDANT le scan :
+ * une résolution lente (~0,6 s) ne rallonge pas le programme. */
+enum { RDNS_RUNNING, RDNS_DONE, RDNS_ABANDONED };
+
+typedef struct s_rdns
+{
+    struct sockaddr_in  addr;
+    char                name[NI_MAXHOST];
+    atomic_int          state;
+    pthread_t           thread;
+    struct timespec     start;
+}   t_rdns;
+
+static void *rdns_worker(void *arg)
+{
+    t_rdns *r = arg;
+
+    if (getnameinfo((struct sockaddr *)&r->addr, sizeof(r->addr), r->name,
+                    sizeof(r->name), NULL, 0, NI_NAMEREQD) != 0)
+        r->name[0] = '\0';
+    int expected = RDNS_RUNNING;
+    if (!atomic_compare_exchange_strong(&r->state, &expected, RDNS_DONE))
+        free(r);                    /* le scan est fini et ne l'attend plus */
+    return NULL;
+}
+
+static t_rdns *rdns_start(const struct sockaddr_in *addr)
+{
+    t_rdns *r = calloc(1, sizeof(*r));
+
+    if (!r)
+        return NULL;
+    r->addr = *addr;
+    atomic_init(&r->state, RDNS_RUNNING);
+    clock_gettime(CLOCK_MONOTONIC, &r->start);
+    if (pthread_create(&r->thread, NULL, rdns_worker, r) != 0) {
+        free(r);
+        return NULL;
+    }
+    return r;
+}
+
+/* Récupère le nom si la résolution a fini, en attendant au plus jusqu'à
+ * RDNS_WAIT_MS après son lancement ; sinon on l'abandonne. */
+static void rdns_finish(t_rdns *r, char *out, size_t size)
+{
+    out[0] = '\0';
+    if (!r)
+        return;
+    while (atomic_load(&r->state) == RDNS_RUNNING) {
+        struct timespec now;
+        clock_gettime(CLOCK_MONOTONIC, &now);
+        if ((now.tv_sec - r->start.tv_sec) * 1000
+            + (now.tv_nsec - r->start.tv_nsec) / 1000000 >= RDNS_WAIT_MS)
+            break;
+        usleep(POLL_US);
+    }
+    int expected = RDNS_RUNNING;
+    if (atomic_compare_exchange_strong(&r->state, &expected, RDNS_ABANDONED)) {
+        pthread_detach(r->thread);  /* le thread se libérera lui-même */
+        return;
+    }
+    snprintf(out, size, "%s", r->name);
+    pthread_join(r->thread, NULL);
+    free(r);
+}
+
 bool preview_target(const char *target, const t_info *info)
 {
     struct in_addr source;
@@ -142,13 +209,7 @@ bool preview_target(const char *target, const t_info *info)
         return false;
     }
 
-    /* Bonus DNS : résolution inverse (IP -> nom), comme le fait nmap */
-    char rdns[NI_MAXHOST];
-    if (getnameinfo((struct sockaddr *)&destination, sizeof(destination),
-                    rdns, sizeof(rdns), NULL, 0, NI_NAMEREQD) == 0)
-        printf("IP address : %s (rDNS: %s)\nScanning..\n", target_text, rdns);
-    else
-        printf("IP address : %s\nScanning..\n", target_text);
+    printf("IP address : %s\nScanning..\n", target_text);
     fflush(stdout);
 
     if (!find_source_ipv4(destination.sin_addr, &source))
@@ -198,6 +259,7 @@ bool preview_target(const char *target, const t_info *info)
         .ttl = info->ttl
     };
 
+    t_rdns *rdns = rdns_start(&destination);
     struct timespec start, end;
     clock_gettime(CLOCK_MONOTONIC, &start);
     run_jobs(&data, info);
@@ -211,6 +273,10 @@ bool preview_target(const char *target, const t_info *info)
         close(udp_fd);
     printf("Scan took %.5f secs\n", (end.tv_sec - start.tv_sec)
            + (end.tv_nsec - start.tv_nsec) / 1e9);
+    char rdns_name[NI_MAXHOST];
+    rdns_finish(rdns, rdns_name, sizeof(rdns_name));
+    if (rdns_name[0])
+        printf("rDNS record for %s: %s\n", target_text, rdns_name);
     print_results(target, info, results);
     free(results);
     free(ports);
